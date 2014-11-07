@@ -1,0 +1,197 @@
+<?php
+/**
+ * latest posts sidebar
+ *
+ * Website: http://mybebb.org
+ * Skype: daniel_mit1
+ *
+ **/
+	
+/* Hooks */
+$plugins->add_hook("index_end", "latestposts");
+
+// Disallow direct access to this file for security reasons
+if(!defined("IN_MYBB"))
+{
+    die("Direct initialization of this file is not allowed.");
+}
+
+function latestposts_info()
+{
+	global $lang;
+	$lang->load("latestposts");
+    return array(
+        "name"          => $lang->plugname,
+        "description"   => $lang->plugdesc,
+        "website"       => "http://myhebb.org/",
+        "author"        => "DanielM",
+        "authorsite"    => "http://myhebb.org/",
+        "version"       => "1.0",
+        "guid"          => "leatestposts",
+        "compatibility" => "18*"
+    );
+}
+
+function latestposts_install()
+{
+    global $db, $lang;
+	$lang->load("latestposts");
+    $new_setting_group = array(
+    "name" => "latestposts",
+    "title" => $lang->settings_name,
+    "disporder" => 77,
+    "isdefault" => 0
+    );
+
+    $gid = $db->insert_query("settinggroups", $new_setting_group);
+
+    $new_setting[] = array(
+    "name" => "latestposts_threadcount",
+    "title" => $lang->num_posts_to_show,
+    "optionscode" => "text",
+    "disporder" => 1,
+    "value" => 15,
+    "gid" => $gid
+    );
+
+    $new_setting[] = array(
+    "name" => "latestposts_forumskip",
+    "title" => $lang->forums_to_skip,
+    "description" => $lang->forums_to_skip_desc,
+    "optionscode" => "text",
+    "disporder" => 2,
+    "gid" => $gid
+    );
+
+    foreach($new_setting as $array => $content)
+    {
+        $db->insert_query("settings", $content);
+    }
+    rebuild_settings();
+}
+
+function latestposts_is_installed()
+{
+    global $db;
+    $query = $db->simple_select("settinggroups", "*", "name='latestposts'");
+    if($db->num_rows($query))
+    {
+        return TRUE;
+    }
+    return FALSE;
+}
+
+function latestposts_activate()
+{
+    global $db, $lang;
+	$lang->load("latestposts");
+    $templates['index_sidebar'] = '<table border="0" class="tborder">
+<thead>
+<tr>
+<td class="thead">
+<div><strong>{$lang->latest_posts_title}</strong></div>
+</td>
+</tr>
+</thead>
+<tbody>
+{$postslist}
+</tbody>
+</table>';
+    $templates['index_sidebar_post'] = '<tr>
+<td class="trow1" valign="top">
+<strong><a href="{$mybb->settings[\'bburl\']}/showthread.php?tid={$tid}">{$postname}</a></strong><br>
+{$lang->latest_post_by} {$lastposterlink}
+</td>
+</tr>';
+
+    foreach($templates as $title => $template)
+	{
+		$new_template = array('title' => $db->escape_string($title), 'template' => $db->escape_string($template), 'sid' => '-1', 'version' => '1800', 'dateline' => TIME_NOW);
+		$db->insert_query('templates', $new_template);
+	}
+
+    require_once MYBB_ROOT . "/inc/adminfunctions_templates.php";
+
+    find_replace_templatesets('index', "#" . preg_quote('{$forums}') . "#i", '<div style="float:left;width: 74%;">{$forums}</div>
+<div style="float:right;width:25%;">{$sidebar}</div>');
+}
+
+function latestposts_deactivate()
+{
+    global $db;
+    $db->delete_query("templates", "title IN('index_sidebar','index_sidebar_post')");
+
+    require_once MYBB_ROOT . "/inc/adminfunctions_templates.php";
+
+    find_replace_templatesets('index', "#" . preg_quote('<div style="float:left;width: 74%;">{$forums}</div>
+<div style="float:right;width:25%;">{$sidebar}</div>') . "#i", '{$forums}');
+}
+
+function latestposts_uninstall()
+{
+    global $db;
+    $query = $db->simple_select("settinggroups", "gid", "name='latestposts'");
+    $gid = $db->fetch_field($query, "gid");
+    if(!$gid)
+    {
+        return;
+    }
+    $db->delete_query("settinggroups", "name='latestposts'");
+    $db->delete_query("settings", "gid=$gid");
+    rebuild_settings();
+}
+
+function latestposts($return=false)
+{
+	global $mybb,$lang, $db, $templates, $postslist, $sidebar;
+	$lang->load("latestposts");
+	require_once MYBB_ROOT."inc/functions_search.php";
+    $threadlimit = (int) $mybb->settings['latestposts_threadcount'];
+    if(!$threadlimit)
+    {
+	    $threadlimit = 15;
+    }
+	
+    if($mybb->settings['latestposts_forumskip'])
+    {
+        $ignoreforums = " AND t.fid NOT IN(" . $mybb->settings['latestposts_forumskip'] . ") ";
+    }
+	else {
+	$ignoreforums = '0';
+	}
+	$query = $db->query("
+			SELECT t.*, u.username AS userusername, u.usergroup, u.displaygroup, u.avatar as threadavatar, u.avatardimensions as threaddimensions, lp.usergroup AS lastusergroup, lp.avatar as lastavatar, lp.avatardimensions as lastdimensions, lp.displaygroup as lastdisplaygroup
+			FROM ".TABLE_PREFIX."threads t
+			LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.uid)
+			LEFT JOIN ".TABLE_PREFIX."users lp ON (t.lastposteruid=lp.uid)
+			ORDER BY t.lastpost DESC
+			LIMIT $threadlimit
+		");
+		while($thread = $db->fetch_array($query))
+		{
+            $trow = alt_trow();
+            $tid = $thread['tid'];
+            $postname = $thread['subject'];
+
+            $lastpostlink = get_thread_link($thread['tid'], "", "lastpost");
+			$lastpostdate = my_date($mybb->settings['dateformat'], $thread['lastpost']);
+			$lastposttime = my_date($mybb->settings['timeformat'], $thread['lastpost']);
+            $lastposttimeago = my_date("relative", $thread['lastpost']);
+			$lastposter = $thread['lastposter'];
+			$lastposteruid = $thread['lastposteruid'];
+			
+			if($lastposteruid == 0)
+			{
+				$lastposterlink = $lastposter;
+			}
+			else
+			{
+				$lastposterlink = build_profile_link(format_name($lastposter, $thread['lastusergroup'], $thread['lastdisplaygroup']), $lastposteruid);
+			}
+			eval("\$postslist .= \"".$templates->get("index_sidebar_post")."\";");
+		}
+        eval("\$sidebar = \"".$templates->get("index_sidebar")."\";");
+}
+
+
+?>
