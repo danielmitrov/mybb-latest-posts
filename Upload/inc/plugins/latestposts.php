@@ -39,13 +39,13 @@ function latestposts_install()
     $new_setting_group = array(
     "name" => "latestposts",
     "title" => $lang->settings_name,
-    "disporder" => 77,
+    "disporder" => 1,
     "isdefault" => 0
     );
 
     $gid = $db->insert_query("settinggroups", $new_setting_group);
 
-    $new_setting[] = array(
+    $settings[] = array(
     "name" => "latestposts_threadcount",
     "title" => $lang->num_posts_to_show,
     "optionscode" => "text",
@@ -54,7 +54,7 @@ function latestposts_install()
     "gid" => $gid
     );
 
-    $new_setting[] = array(
+    $settings[] = array(
     "name" => "latestposts_forumskip",
     "title" => $lang->forums_to_skip,
     "description" => $lang->forums_to_skip_desc,
@@ -63,7 +63,16 @@ function latestposts_install()
     "gid" => $gid
     );
 
-    foreach($new_setting as $array => $content)
+    $settings[] = array(
+    "name" => "latestposts_showtime",
+    "title" => $lang->showtime,
+    "optionscode" => "yesno",
+    "disporder" => 3,
+    "value" => 1,
+    "gid" => $gid
+    );
+
+    foreach($settings as $array => $content)
     {
         $db->insert_query("settings", $content);
     }
@@ -100,7 +109,7 @@ function latestposts_activate()
     $templates['index_sidebar_post'] = '<tr>
 <td class="trow1" valign="top">
 <strong><a href="{$mybb->settings[\'bburl\']}/showthread.php?tid={$tid}">{$postname}</a></strong><br>
-{$lang->latest_post_by} {$lastposterlink}
+{$lang->latest_post_by} {$lastposterlink} {$lang->latestposttime}
 </td>
 </tr>';
 
@@ -141,54 +150,69 @@ function latestposts_uninstall()
     rebuild_settings();
 }
 
-function latestposts($return=false)
+function latestposts()
 {
 	global $mybb,$lang, $db, $templates, $postslist, $sidebar;
 	$lang->load("latestposts");
-	require_once MYBB_ROOT."inc/functions_search.php";
     $threadlimit = (int) $mybb->settings['latestposts_threadcount'];
+    $where = NULL;
+
     if(!$threadlimit)
     {
 	    $threadlimit = 15;
-    }
-	
+	}
     if($mybb->settings['latestposts_forumskip'])
     {
-        $ignoreforums = " AND t.fid NOT IN(" . $mybb->settings['latestposts_forumskip'] . ") ";
+        $where .= " AND t.fid NOT IN(" . $mybb->settings['latestposts_forumskip'] . ") ";
     }
-	else {
-	$ignoreforums = '0';
+	require_once MYBB_ROOT."inc/functions_search.php";
+    
+	$unsearchforums = get_unsearchable_forums();
+	if($unsearchforums)
+	{
+		$where .= " AND t.fid NOT IN ($unsearchforums)";
 	}
-	$query = $db->query("
-			SELECT t.*, u.username AS userusername, u.usergroup, u.displaygroup, u.avatar as threadavatar, u.avatardimensions as threaddimensions, lp.usergroup AS lastusergroup, lp.avatar as lastavatar, lp.avatardimensions as lastdimensions, lp.displaygroup as lastdisplaygroup
-			FROM ".TABLE_PREFIX."threads t
-			LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.uid)
-			LEFT JOIN ".TABLE_PREFIX."users lp ON (t.lastposteruid=lp.uid)
-			ORDER BY t.lastpost DESC
-			LIMIT $threadlimit
-		");
-		while($thread = $db->fetch_array($query))
-		{
-            $trow = alt_trow();
-            $tid = $thread['tid'];
-            $postname = $thread['subject'];
+	$inactiveforums = get_inactive_forums();
+	if($inactiveforums)
+	{
+		$where .= " AND t.fid NOT IN ($inactiveforums)";
+	}
 
-            $lastpostlink = get_thread_link($thread['tid'], "", "lastpost");
-			$lastpostdate = my_date($mybb->settings['dateformat'], $thread['lastpost']);
-			$lastposttime = my_date($mybb->settings['timeformat'], $thread['lastpost']);
-            $lastposttimeago = my_date("relative", $thread['lastpost']);
-			$lastposter = $thread['lastposter'];
-			$lastposteruid = $thread['lastposteruid'];
-			
-			if($lastposteruid == 0)
-			{
-				$lastposterlink = $lastposter;
-			}
-			else
-			{
-				$lastposterlink = build_profile_link(format_name($lastposter, $thread['lastusergroup'], $thread['lastdisplaygroup']), $lastposteruid);
-			}
-			eval("\$postslist .= \"".$templates->get("index_sidebar_post")."\";");
+	$query = $db->query("
+		SELECT t.*, u.username AS userusername, u.usergroup, u.displaygroup, lp.usergroup AS lastusergroup, lp.displaygroup as lastdisplaygroup
+		FROM ".TABLE_PREFIX."threads t
+		LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.uid)
+		LEFT JOIN ".TABLE_PREFIX."users lp ON (t.lastposteruid=lp.uid)
+        WHERE 1=1 {$where}
+		ORDER BY t.lastpost DESC
+		LIMIT $threadlimit
+	");
+	while($thread = $db->fetch_array($query))
+	{
+        $tid = $thread['tid'];
+        $postname = $thread['subject'];
+        $lastpostlink = get_thread_link($thread['tid'], "", "lastpost");
+		$lastposttimeago = my_date("relative", $thread['lastpost']);
+		$lastposter = $thread['lastposter'];
+		$lastposteruid = $thread['lastposteruid'];
+        if($mybb->settings['latestposts_showtime'] == 1)
+        {
+            $lang->latestposttime = $lang->sprintf($lang->latestposttime, $lastposttimeago);
+		}
+        else
+        {
+            $lang->latestposttime = NULL;
+        }
+
+		if($lastposteruid == 0)
+        {
+			$lastposterlink = $lastposter;
+		}
+        else
+		{
+        	$lastposterlink = build_profile_link(format_name($lastposter, $thread['lastusergroup'], $thread['lastdisplaygroup']), $lastposteruid);
+		}
+        eval("\$postslist .= \"".$templates->get("index_sidebar_post")."\";");
 		}
         eval("\$sidebar = \"".$templates->get("index_sidebar")."\";");
 }
