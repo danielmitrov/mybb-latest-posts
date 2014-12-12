@@ -65,10 +65,21 @@ function latestposts_install()
 
     $settings[] = array(
     "name" => "latestposts_showtime",
-    "title" => $lang->showtime,
+    "title" => $lang->latestposts_showtime,
     "optionscode" => "yesno",
     "disporder" => 3,
     "value" => 1,
+    "gid" => $gid
+    );
+
+    $settings[] = array(
+    "name" => "latestposts_rightorleft",
+    "title" => $lang->rightorleft,
+    "optionscode" => "select
+right=".$lang->latestposts_right."
+left=".$lang->latestposts_left,
+    "disporder" => 4,
+    "value" => "right",
     "gid" => $gid
     );
 
@@ -77,6 +88,26 @@ function latestposts_install()
         $db->insert_query("settings", $content);
     }
     rebuild_settings();
+
+	require_once(MYBB_ROOT."admin/inc/functions_themes.php");
+	
+    // Add stylesheet to the master template so it becomes inherited.
+    $stylesheet = <<<code
+	.latestpost {
+		padding: 2px 10px;
+	}
+code;
+    $css = array(
+        'sid' => NULL,
+        'name' => 'latestposts.css',
+        'tid' => '1',
+        'stylesheet' => $db->escape_string($stylesheet),
+        'cachefile' => 'latestposts.css',
+        'lastmodified' => TIME_NOW,
+    );
+    $db->insert_query('themestylesheets', $css);
+    cache_stylesheet(1, "latestposts.css", $stylesheet);
+    update_theme_stylesheet_list(1, false, true);
 }
 
 function latestposts_is_installed()
@@ -107,22 +138,21 @@ function latestposts_activate()
 </tbody>
 </table>';
     $templates['index_sidebar_post'] = '<tr>
-<td class="trow1" valign="top">
+<td class="trow1 latestpost" valign="top">
 <strong><a href="{$mybb->settings[\'bburl\']}/showthread.php?tid={$tid}">{$postname}</a></strong><br>
 {$lang->latest_post_by} {$lastposterlink} {$lang->latestposttime}
 </td>
 </tr>';
 
-    foreach($templates as $title => $template)
-	{
+    foreach($templates as $title => $template) {
 		$new_template = array('title' => $db->escape_string($title), 'template' => $db->escape_string($template), 'sid' => '-1', 'version' => '1800', 'dateline' => TIME_NOW);
 		$db->insert_query('templates', $new_template);
 	}
 
     require_once MYBB_ROOT . "/inc/adminfunctions_templates.php";
 
-    find_replace_templatesets('index', "#" . preg_quote('{$forums}') . "#i", '<div style="float:left;width: 74%;">{$forums}</div>
-<div style="float:right;width:25%;">{$sidebar}</div>');
+    find_replace_templatesets('index', "#" . preg_quote('{$forums}') . "#i", '<div style="float:{$left};width: 74%;">{$forums}</div>
+<div style="float:{$right};width:25%;">{$sidebar}</div>');
 }
 
 function latestposts_deactivate()
@@ -132,8 +162,8 @@ function latestposts_deactivate()
 
     require_once MYBB_ROOT . "/inc/adminfunctions_templates.php";
 
-    find_replace_templatesets('index', "#" . preg_quote('<div style="float:left;width: 74%;">{$forums}</div>
-<div style="float:right;width:25%;">{$sidebar}</div>') . "#i", '{$forums}');
+    find_replace_templatesets('index', "#" . preg_quote('<div style="float:{$left};width: 74%;">{$forums}</div>
+<div style="float:{$right};width:25%;">{$sidebar}</div>') . "#i", '{$forums}');
 }
 
 function latestposts_uninstall()
@@ -141,8 +171,7 @@ function latestposts_uninstall()
     global $db;
     $query = $db->simple_select("settinggroups", "gid", "name='latestposts'");
     $gid = $db->fetch_field($query, "gid");
-    if(!$gid)
-    {
+    if(!$gid) {
         return;
     }
     $db->delete_query("settinggroups", "name='latestposts'");
@@ -152,70 +181,83 @@ function latestposts_uninstall()
 
 function latestposts()
 {
-	global $mybb,$lang, $db, $templates, $postslist, $sidebar;
+	global $mybb,$lang, $db, $templates, $postslist, $sidebar, $right, $left;
 	$lang->load("latestposts");
     $threadlimit = (int) $mybb->settings['latestposts_threadcount'];
     $where = NULL;
 
-    if(!$threadlimit)
-    {
+    if(!$threadlimit) {
 	    $threadlimit = 15;
 	}
-    if($mybb->settings['latestposts_forumskip'])
-    {
+    if($mybb->settings['latestposts_forumskip']) {
         $where .= " AND t.fid NOT IN(" . $mybb->settings['latestposts_forumskip'] . ") ";
     }
 	require_once MYBB_ROOT."inc/functions_search.php";
     
 	$unsearchforums = get_unsearchable_forums();
-	if($unsearchforums)
-	{
+	if($unsearchforums) {
 		$where .= " AND t.fid NOT IN ($unsearchforums)";
 	}
 	$inactiveforums = get_inactive_forums();
-	if($inactiveforums)
-	{
+	if($inactiveforums) {
 		$where .= " AND t.fid NOT IN ($inactiveforums)";
 	}
+	
+	$permissions = forum_permissions();
+	for($i = 0; $i <= sizeof($permissions); $i++){
+		if(isset($permissions[$i]['fid']) && ( $permissions[$i]['canview'] == 0 || $permissions[$i]['canviewthreads'] == 0 ))
+		{
+			$where .= " AND t.fid <> ".$permissions[$i]['fid'];
+		}
+	}
+	
+	$where .= " AND p.visible <> -1";
 
 	$query = $db->query("
-		SELECT t.*, u.username AS userusername, u.usergroup, u.displaygroup, lp.usergroup AS lastusergroup, lp.displaygroup as lastdisplaygroup
+		SELECT t.*, u.username AS userusername, u.usergroup, u.displaygroup, lp.usergroup AS lastusergroup, lp.displaygroup as lastdisplaygroup, p.visible
 		FROM ".TABLE_PREFIX."threads t
 		LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.uid)
 		LEFT JOIN ".TABLE_PREFIX."users lp ON (t.lastposteruid=lp.uid)
+		LEFT JOIN ".TABLE_PREFIX."posts p ON (t.tid=p.tid AND replyto = 0)
         WHERE 1=1 {$where}
 		ORDER BY t.lastpost DESC
 		LIMIT $threadlimit
 	");
-	while($thread = $db->fetch_array($query))
-	{
+	while($thread = $db->fetch_array($query)) {
         $tid = $thread['tid'];
         $postname = $thread['subject'];
         $lastpostlink = get_thread_link($thread['tid'], "", "lastpost");
 		$lastposttimeago = my_date("relative", $thread['lastpost']);
 		$lastposter = $thread['lastposter'];
 		$lastposteruid = $thread['lastposteruid'];
-        if($mybb->settings['latestposts_showtime'] == 1)
-        {
+
+		
+        if($mybb->settings['latestposts_showtime'] == 1) {
             $lang->latestposttime = $lang->sprintf($lang->latestposttime, $lastposttimeago);
 		}
-        else
-        {
-            $lang->latestposttime = NULL;
-        }
-
-		if($lastposteruid == 0)
-        {
+		else{
+			$lang->latestposttime =  NULL;
+		}
+		
+		if($lastposteruid == 0) {
 			$lastposterlink = $lastposter;
 		}
-        else
-		{
+        else {
         	$lastposterlink = build_profile_link(format_name($lastposter, $thread['lastusergroup'], $thread['lastdisplaygroup']), $lastposteruid);
 		}
+		
         eval("\$postslist .= \"".$templates->get("index_sidebar_post")."\";");
+		}
+		
+		if($mybb->settings['latestposts_rightorleft'] == "right") {
+			$right = "right";
+			$left = "left";
+		}
+		else {
+			$right = "left";
+			$left = "right";
 		}
         eval("\$sidebar = \"".$templates->get("index_sidebar")."\";");
 }
-
 
 ?>
