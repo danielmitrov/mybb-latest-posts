@@ -177,6 +177,19 @@ function latestposts_uninstall()
     $db->delete_query("settinggroups", "name='latestposts'");
     $db->delete_query("settings", "gid=$gid");
     rebuild_settings();
+	
+    require_once(MYBB_ROOT."admin/inc/functions_themes.php");
+
+    // Remove latestposts.css from the theme cache directories if it exists
+    $query = $db->simple_select("themes", "tid");
+    while($tid = $db->fetch_field($query, "tid"))
+    {
+        $css_file = MYBB_ROOT."cache/themes/theme{$tid}/latestposts.css";
+        if(file_exists($css_file))
+            unlink($css_file);
+    }
+
+    update_theme_stylesheet_list("1", false, true);
 }
 
 function latestposts()
