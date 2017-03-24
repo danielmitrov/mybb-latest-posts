@@ -26,7 +26,7 @@ function latestposts_info()
 		"website"       => "http://myhebb.org/",
 		"author"        => "DanielM",
 		"authorsite"    => "http://myhebb.org/",
-		"version"       => "5.0",
+		"version"       => "5.1",
 		"guid"          => "leatestposts",
 		"compatibility" => "18*"
 	);
@@ -95,10 +95,9 @@ function latestposts_install()
 	require_once(MYBB_ROOT."admin/inc/functions_themes.php");
 
 	// Add stylesheet to the master template so it becomes inherited.
-	$stylesheet = <<<code
-	.latestpost {
+	$stylesheet = "\n.latestpost {
 		padding: 2px 10px;
-	}
+	}";
 	code;
 	$css = array(
 		'sid' => NULL,
@@ -241,10 +240,10 @@ function latestposts()
 	");
 	while($thread = $db->fetch_array($query)) {
 		$tid = $thread['tid'];
-		$postname = htmlspecialchars($thread['subject']);
+		$postname = htmlspecialchars_uni($thread['subject']);
 		$lastpostlink = get_thread_link($thread['tid'], "", "lastpost");
 		$lastposttimeago = my_date("relative", $thread['lastpost']);
-		$lastposter = htmlspecialchars($thread['lastposter']);
+		$lastposter = htmlspecialchars_uni($thread['lastposter']);
 		$lastposteruid = $thread['lastposteruid'];
 
 
