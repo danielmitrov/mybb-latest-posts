@@ -26,7 +26,7 @@ function latestposts_info()
 		"website"       => "http://myhebb.org/",
 		"author"        => "DanielM",
 		"authorsite"    => "http://myhebb.org/",
-		"version"       => "5.1",
+		"version"       => "5.1.1",
 		"guid"          => "leatestposts",
 		"compatibility" => "18*"
 	);
@@ -40,7 +40,8 @@ function latestposts_install()
 		"name" => "latestposts",
 		"title" => $lang->settings_name,
 		"disporder" => 1,
-		"isdefault" => 0
+		"isdefault" => 0,
+		"description" => ""
 	);
 
 	$gid = $db->insert_query("settinggroups", $new_setting_group);
@@ -82,6 +83,7 @@ function latestposts_install()
 		right=".$lang->latestposts_right."
 		left=".$lang->latestposts_left,
 		"disporder" => 4,
+		"description" => "",
 		"value" => "right",
 		"gid" => $gid
 	);
