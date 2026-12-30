@@ -50,4 +50,4 @@ You'll find them in the Admin CP under **Configuration → Settings → Latest P
 
 Made by [Daniel Mitrov](https://danielmitrov.com/). Thanks to [dragonexpert](https://community.mybb.com/user-24419.html) for part of the original code, and to everyone who posted fixes in the support thread over the years.
 
-Published under the GPL, version 3.
+Published under the [GPL, version 3](LICENSE).
