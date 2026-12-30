@@ -4,5 +4,5 @@
  */
 
 $l['latest_posts_title'] = "Latest Posts";
-$l['latest_post_by'] = "Latest post by";
-$l['latestposttime'] = " posted {1}";
+$l['latestposts_goto_unread'] = "Go to first unread post";
+$l['latestposts_goto_last'] = "Go to last post";

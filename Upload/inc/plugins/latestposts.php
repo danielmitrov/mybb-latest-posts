@@ -136,6 +136,18 @@ function latestposts_sync_settings()
 			'optionscode' => 'yesno',
 			'value'       => '1'
 		),
+		'latestposts_showforum' => array(
+			'title'       => $lang->latestposts_showforum,
+			'description' => '',
+			'optionscode' => 'yesno',
+			'value'       => '1'
+		),
+		'latestposts_showavatar' => array(
+			'title'       => $lang->latestposts_showavatar,
+			'description' => '',
+			'optionscode' => 'yesno',
+			'value'       => '1'
+		),
 		'latestposts_rightorleft' => array(
 			'title'       => $lang->rightorleft,
 			'description' => '',
@@ -260,20 +272,28 @@ function latestposts_templates()
 		'latestposts_sidebar' => '<table border="0" cellspacing="{$theme[\'borderwidth\']}" cellpadding="{$theme[\'tablespace\']}" class="tborder">
 	<thead>
 		<tr>
-			<td class="thead"><strong>{$lang->latest_posts_title}</strong></td>
+			<td class="thead{$collapsed_thead}">
+				<div class="expcolimage"><img src="{$theme[\'imgdir\']}/collapse{$collapsed_img}.png" id="latestposts_img" class="expander" alt="{$expaltext}" title="{$expaltext}" /></div>
+				<div><strong>{$lang->latest_posts_title}</strong></div>
+			</td>
 		</tr>
 	</thead>
-	<tbody>
+	<tbody style="{$collapsed_style}" id="latestposts_e">
 		{$posts}
 	</tbody>
 </table>',
 
 		'latestposts_post' => '<tr>
 	<td class="{$altbg} latestposts_post">
-		<strong><a href="{$postlink}">{$subject}</a></strong><br />
-		<span class="smalltext">{$lang->latest_post_by} {$lastposterlink}{$posttime}</span>
+		{$avatar}
+		<div class="latestposts_text">
+			<a href="{$postlink}" class="{$status}" title="{$linktitle}" dir="auto">{$subject}</a><br />
+			<span class="smalltext">{$details}</span>
+		</div>
 	</td>
-</tr>'
+</tr>',
+
+		'latestposts_post_avatar' => '<img src="{$useravatar[\'image\']}" class="latestposts_avatar" alt="" width="32" height="32" loading="lazy" />'
 	);
 }
 
@@ -310,6 +330,32 @@ function latestposts_css()
 	overflow-wrap: anywhere;
 }
 
+.latestposts_avatar {
+	float: left;
+	object-fit: cover;
+}
+
+.latestposts_avatar + .latestposts_text {
+	margin-left: 40px;
+}
+
+[dir="rtl"] .latestposts_avatar {
+	float: right;
+}
+
+[dir="rtl"] .latestposts_avatar + .latestposts_text {
+	margin-left: 0;
+	margin-right: 40px;
+}
+
+.latestposts_unread {
+	font-weight: bold;
+}
+
+.latestposts_unread::before {
+	content: "\\25CF\\00A0";
+}
+
 @media (max-width: 768px) {
 	.latestposts_layout {
 		display: block;
@@ -335,7 +381,7 @@ function latestposts_cache_templates()
 
 function latestposts_index()
 {
-	global $mybb, $lang, $templates, $theme, $parser, $forums;
+	global $mybb, $lang, $templates, $theme, $parser, $forums, $forum_cache, $collapse;
 
 	$threads = latestposts_fetch_threads();
 	if(!$threads)
@@ -345,12 +391,27 @@ function latestposts_index()
 
 	$lang->load('latestposts');
 
+	// Members can turn avatars off in their own options
+	$showavatars = $mybb->settings['latestposts_showavatar'] && (!$mybb->user['uid'] || $mybb->user['showavatars']);
+
 	$posts = '';
 	foreach($threads as $thread)
 	{
 		$altbg = alt_trow();
 		$subject = htmlspecialchars_uni($parser->parse_badwords($thread['subject']));
-		$postlink = get_thread_link($thread['tid'], 0, 'lastpost');
+
+		if($thread['unread'])
+		{
+			$status = 'latestposts_unread';
+			$linktitle = $lang->latestposts_goto_unread;
+			$postlink = get_thread_link($thread['tid'], 0, 'newpost');
+		}
+		else
+		{
+			$status = 'latestposts_read';
+			$linktitle = $lang->latestposts_goto_last;
+			$postlink = get_thread_link($thread['tid'], 0, 'lastpost');
+		}
 
 		$lastposterlink = htmlspecialchars_uni($thread['lastposter'] !== '' ? $thread['lastposter'] : $lang->guest);
 		if($thread['lastposteruid'])
@@ -361,14 +422,35 @@ function latestposts_index()
 			);
 		}
 
-		$posttime = '';
+		$details = array($lastposterlink);
+		if($mybb->settings['latestposts_showforum'])
+		{
+			$forumname = htmlspecialchars_uni(strip_tags($forum_cache[$thread['fid']]['name']));
+			$details[] = '<a href="'.get_forum_link($thread['fid']).'">'.$forumname.'</a>';
+		}
 		if($mybb->settings['latestposts_showtime'])
 		{
-			$posttime = $lang->sprintf($lang->latestposttime, my_date('relative', $thread['lastpost']));
+			$details[] = my_date('relative', $thread['lastpost']);
+		}
+		// Isolated, so that mixing Hebrew and English does not change their order
+		$details = '<bdi>'.implode('</bdi> &middot; <bdi>', $details).'</bdi>';
+
+		$avatar = '';
+		if($showavatars)
+		{
+			$useravatar = format_avatar($thread['avatar']);
+			eval('$avatar = "'.$templates->get('latestposts_post_avatar').'";');
 		}
 
 		eval('$posts .= "'.$templates->get('latestposts_post').'";');
 	}
+
+	// MyBB's own script does the collapsing, and remembers it in a cookie
+	$is_collapsed = in_array('latestposts', $collapse);
+	$expaltext = $is_collapsed ? $lang->expcol_expand : $lang->expcol_collapse;
+	$collapsed_img = $is_collapsed ? '_collapsed' : '';
+	$collapsed_thead = $is_collapsed ? ' thead_collapsed' : '';
+	$collapsed_style = $is_collapsed ? 'display: none;' : '';
 
 	$side = $mybb->settings['latestposts_rightorleft'] == 'left' ? 'left' : 'right';
 
@@ -423,10 +505,23 @@ function latestposts_fetch_threads()
 	$limit = (int)$mybb->settings['latestposts_threadcount'];
 	$limit = $limit > 0 ? min($limit, 100) : 15;
 
+	// MyBB remembers what members have read for "threadreadcut" days. Anything
+	// older counts as read, as it does in the rest of the forum.
+	$track_read = $uid && $mybb->settings['threadreadcut'] > 0;
+	$read_cutoff = TIME_NOW - (int)$mybb->settings['threadreadcut'] * 86400;
+	$read_fields = $read_joins = '';
+	if($track_read)
+	{
+		$read_fields = ', tr.dateline AS threadread, fr.dateline AS forumread';
+		$read_joins = "
+			LEFT JOIN ".TABLE_PREFIX."threadsread tr ON (tr.tid=t.tid AND tr.uid='{$uid}')
+			LEFT JOIN ".TABLE_PREFIX."forumsread fr ON (fr.fid=t.fid AND fr.uid='{$uid}')";
+	}
+
 	$query = $db->query("
-		SELECT t.tid, t.subject, t.lastpost, t.lastposter, t.lastposteruid, u.usergroup, u.displaygroup
+		SELECT t.tid, t.fid, t.subject, t.lastpost, t.lastposter, t.lastposteruid, u.usergroup, u.displaygroup, u.avatar{$read_fields}
 		FROM ".TABLE_PREFIX."threads t
-		LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.lastposteruid)
+		LEFT JOIN ".TABLE_PREFIX."users u ON (u.uid=t.lastposteruid){$read_joins}
 		WHERE {$where}
 		ORDER BY t.lastpost DESC, t.tid DESC
 		LIMIT {$limit}
@@ -435,6 +530,7 @@ function latestposts_fetch_threads()
 	$threads = array();
 	while($thread = $db->fetch_array($query))
 	{
+		$thread['unread'] = $track_read && $thread['lastpost'] > max($read_cutoff, (int)$thread['threadread'], (int)$thread['forumread']);
 		$threads[] = $thread;
 	}
 
