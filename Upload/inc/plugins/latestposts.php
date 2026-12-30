@@ -28,7 +28,7 @@ function latestposts_info()
 		'website'       => 'https://danielmitrov.com/',
 		'author'        => 'DanielM',
 		'authorsite'    => 'https://danielmitrov.com/',
-		'version'       => '6.0.0',
+		'version'       => '6.0.1',
 		'codename'      => 'latestposts',
 		'compatibility' => '18*'
 	);
@@ -97,7 +97,7 @@ function latestposts_uninstall()
 }
 
 /**
- * Creates the settings, or refreshes their texts without touching saved values.
+ * Creates the settings, or refreshes their texts and keeps the saved values.
  */
 function latestposts_sync_settings()
 {
@@ -163,10 +163,12 @@ function latestposts_sync_settings()
 		$setting['disporder'] = ++$disporder;
 		$setting['gid'] = $gid;
 
-		$query = $db->simple_select('settings', 'sid', "name='{$name}'");
-		if($sid = (int)$db->fetch_field($query, 'sid'))
+		$query = $db->simple_select('settings', 'sid, value', "name='{$name}'");
+		if($existing = $db->fetch_array($query))
 		{
-			unset($setting['value']);
+			// Up to 5.1.1 the side was saved with tabs around it
+			$setting['value'] = $db->escape_string(trim($existing['value']));
+			$sid = (int)$existing['sid'];
 			$db->update_query('settings', $setting, "sid='{$sid}'");
 		}
 		else
